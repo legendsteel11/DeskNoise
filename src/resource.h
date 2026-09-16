@@ -39,6 +39,7 @@
 #define APP_REPO_TEXT     L"github.com/legendsteel11/DeskNoise"
 // The other tools, each pointing at where that one actually lives: its own
 // landing page where there is one, its repository otherwise.
-#define APP_EDGETREE_URL  L"https://edgetree.vercel.app/"
-#define APP_TABSTICK_URL  L"https://tabstick.com"
-#define APP_SWEEPCAP_URL  L"https://sweepcap.vercel.app/"
+#define APP_EDGETREE_URL   L"https://edgetree.vercel.app/"
+#define APP_TABSTICK_URL   L"https://tabstick.com"
+#define APP_SWEEPCAP_URL   L"https://sweepcap.vercel.app/"
+#define APP_MAGICLOUPE_URL L"https://magicloupe.vercel.app/"

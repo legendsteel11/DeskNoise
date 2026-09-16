@@ -76,6 +76,8 @@ Visual Studio 설치 경로가 기본값과 다르면 `build.bat` 위쪽의 `VS`
   탐색기 방식의 파일 탐색 유틸리티.
 - [SweepCap](https://sweepcap.vercel.app/), 드래그가 곧 캡처가 되는 캡처
   유틸리티.
+- [MagicLoupe](https://magicloupe.vercel.app/), 화면을 실시간으로 확대하고 요소의
+  간격과 크기 측정, 픽셀 색 추출을 할 수 있는 확대 유틸리티.
 
 ## 라이선스
 

@@ -81,6 +81,8 @@ Settings and presets are kept in `%APPDATA%\DeskNoise\config.ini`.
   browser docked to the screen edge.
 - [SweepCap](https://sweepcap.vercel.app/), a capture utility where the drag
   itself is the capture.
+- [MagicLoupe](https://magicloupe.vercel.app/), a screen magnifier that measures
+  gaps and sizes between elements and picks the exact color of a pixel.
 
 ## License
 
