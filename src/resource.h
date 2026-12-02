@@ -27,12 +27,12 @@
 // main.cpp (title bar). Keep the numeric and string forms in sync.
 #define APP_VER_MAJOR      1
 #define APP_VER_MINOR      0
-#define APP_VER_PATCH      0
-#define APP_VERSION_STR    "1.0.0"
-#define APP_VERSION_STRW  L"1.0.0"
+#define APP_VER_PATCH      1
+#define APP_VERSION_STR    "1.0.1"
+#define APP_VERSION_STRW  L"1.0.1"
 
 // Filled in when a build is actually published; left empty until then.
-#define APP_RELEASE_DATE_W L"2026-08-29"
+#define APP_RELEASE_DATE_W L"2026-12-02"
 
 #define APP_AUTHOR_MAIL   L"pjh85336@gmail.com"
 #define APP_REPO_URL      L"https://github.com/legendsteel11/DeskNoise"
