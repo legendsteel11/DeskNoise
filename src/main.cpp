@@ -458,6 +458,136 @@ static void TrayTip(LPCWSTR text)
     Shell_NotifyIconW(NIM_MODIFY, &g_nid);
 }
 
+// Windows 11 remembers every notification icon by executable path, under
+// HKCU\Control Panel\NotifyIconSettings, and never forgets one. The icon is
+// registered by number rather than GUID, so the path is its identity: every
+// folder a copy has run from, and every "DeskNoise (1).exe" a browser makes of
+// a second download, leaves another "DeskNoise" row in Settings > Taskbar >
+// Other system tray icons. A GUID would not help, since Windows ties a GUID to
+// the first path that used it and refuses it from anywhere else, which breaks
+// an executable that is never installed the moment it is moved.
+//
+// Run at every start, this leaves the running copy as the only row. Narrow on
+// purpose: only file names of the form DeskNoise.exe, DeskNoise-<suffix>.exe or
+// DeskNoise (n).exe, and never the running path. A stored path that cannot be
+// resolved is left alone, since it might be the running copy written in
+// another form. A removed copy gets a fresh row when it runs again; what it
+// loses is whether that row was set to show on the taskbar. Explorer also
+// holds the list in memory, so a removed row may stay visible in Settings
+// until Explorer restarts.
+static const WCHAR kTrayHistoryKey[] = L"Control Panel\\NotifyIconSettings";
+
+static bool IsAsciiAlnum(WCHAR c)
+{
+    return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z');
+}
+
+// Whatever follows the name has to be set off from it, so an executable that
+// merely starts with the same letters is never taken for this one.
+static bool IsOurExecutableName(const WCHAR* leaf)
+{
+    const int stem = lstrlenW(APP_TITLE);
+    const int n = lstrlenW(leaf);
+    if (n < stem + 4) return false;
+    if (CompareStringOrdinal(leaf, stem, APP_TITLE, stem, TRUE) != CSTR_EQUAL) return false;
+    if (CompareStringOrdinal(leaf + n - 4, 4, L".exe", 4, TRUE) != CSTR_EQUAL) return false;
+    if (n == stem + 4) return true;
+    if (leaf[stem] != L'-' && leaf[stem] != L'_' && leaf[stem] != L' ') return false;
+    for (int i = stem; i < n - 4; ++i) {
+        const WCHAR c = leaf[i];
+        if (!IsAsciiAlnum(c) && c != L'-' && c != L'_' && c != L'.' && c != L' ' &&
+            c != L'(' && c != L')')
+            return false;
+    }
+    return true;
+}
+
+// Explorer writes some paths with a known folder ID in place of the folder:
+// {6D809377-...}\DeskNoise\DeskNoise.exe is under Program Files.
+static bool ResolveStoredPath(const WCHAR* stored, WCHAR* out, DWORD cap)
+{
+    WCHAR joined[1024];
+    const WCHAR* src = stored;
+
+    if (stored[0] == L'{') {
+        const WCHAR* close = wcschr(stored, L'}');
+        if (!close) return false;
+        const size_t len = static_cast<size_t>(close - stored) + 1;
+        WCHAR id[64];
+        if (len >= ARRAYSIZE(id)) return false;
+        memcpy(id, stored, len * sizeof(WCHAR));
+        id[len] = 0;
+        GUID folder;
+        if (FAILED(IIDFromString(id, &folder))) return false;
+        PWSTR base = nullptr;
+        if (FAILED(SHGetKnownFolderPath(folder, 0, nullptr, &base)) || !base) {
+            CoTaskMemFree(base);
+            return false;
+        }
+        ++close;
+        while (*close == L'\\') ++close;
+        const int w = swprintf_s(joined, ARRAYSIZE(joined), L"%s\\%s", base, close);
+        CoTaskMemFree(base);
+        if (w < 0) return false;
+        src = joined;
+    }
+    const DWORD n = GetFullPathNameW(src, cap, out, nullptr);
+    return n > 0 && n < cap;
+}
+
+static void RemoveStaleTrayEntries()
+{
+    // A path too long for the buffer comes back cut short, and a cut path
+    // would match nothing, so every entry would look stale. Skip instead.
+    WCHAR module[MAX_PATH], current[MAX_PATH];
+    DWORD n = GetModuleFileNameW(nullptr, module, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return;
+    n = GetFullPathNameW(module, MAX_PATH, current, nullptr);
+    if (n == 0 || n >= MAX_PATH) return;
+
+    HKEY root;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kTrayHistoryKey, 0, KEY_READ | DELETE, &root) !=
+        ERROR_SUCCESS)
+        return;
+    DWORD keys = 0;
+    if (RegQueryInfoKeyW(root, nullptr, nullptr, nullptr, &keys, nullptr, nullptr, nullptr,
+                         nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS || keys == 0) {
+        RegCloseKey(root);
+        return;
+    }
+    WCHAR (*stale)[64] = static_cast<WCHAR (*)[64]>(malloc(keys * sizeof(*stale)));
+    if (!stale) {
+        RegCloseKey(root);
+        return;
+    }
+
+    // Collected first and removed afterwards: deleting while enumerating by
+    // index shifts the indices and skips entries.
+    DWORD found = 0;
+    for (DWORD i = 0; i < keys; ++i) {
+        WCHAR name[64];
+        DWORD nameLen = ARRAYSIZE(name);
+        if (RegEnumKeyExW(root, i, name, &nameLen, nullptr, nullptr, nullptr, nullptr) !=
+            ERROR_SUCCESS)
+            continue;
+        WCHAR stored[1024];
+        DWORD bytes = sizeof(stored);
+        if (RegGetValueW(root, name, L"ExecutablePath", RRF_RT_REG_SZ, nullptr, stored,
+                         &bytes) != ERROR_SUCCESS)
+            continue;
+        const WCHAR* slash = wcsrchr(stored, L'\\');
+        if (!IsOurExecutableName(slash ? slash + 1 : stored)) continue;
+        WCHAR full[MAX_PATH];
+        if (!ResolveStoredPath(stored, full, MAX_PATH)) continue;
+        if (CompareStringOrdinal(full, -1, current, -1, TRUE) == CSTR_EQUAL) continue;
+        lstrcpynW(stale[found++], name, 64);
+    }
+    for (DWORD i = 0; i < found; ++i) RegDeleteTreeW(root, stale[i]);
+
+    free(stale);
+    RegCloseKey(root);
+}
+
 // ---------------------------------------------------------------- pushing to audio
 
 static void PushLayer(int i)
@@ -2208,6 +2338,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int)
     KeepFocusRectsHidden();
     g_audio.start();
     LoadSettings();
+    RemoveStaleTrayEntries();
     TrayAdd();
 
     RegisterHotKey(g_hwnd, HOTKEY_TOGGLE, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'M');
